@@ -249,6 +249,68 @@ describe('terminalSerializer', () => {
         'abcdefghijklmnopqrstuvwxyz\n123456\ndone',
       );
     });
+
+    it('trims real trailing spaces on every line, not just the last one', async () => {
+      const terminal = new Terminal({
+        cols: 80,
+        rows: 4,
+        allowProposedApi: true,
+        scrollback: 100,
+        convertEol: true,
+      });
+
+      // ConPTY on Windows emits trailing spaces as real space cells, so
+      // every row arrives padded to the terminal width (#17350).
+      await writeToTerminal(
+        terminal,
+        'hello' + ' '.repeat(75) + '\r\nworld' + ' '.repeat(75) + '\r\n',
+      );
+
+      expect(serializeTerminalToText(terminal)).toBe('hello\nworld');
+    });
+
+    it('keeps a real trailing space that sits at a soft-wrap boundary', async () => {
+      const terminal = new Terminal({
+        cols: 10,
+        rows: 4,
+        allowProposedApi: true,
+        scrollback: 100,
+        convertEol: true,
+      });
+
+      // Row 0 ends with a space that is interior to the logical line.
+      await writeToTerminal(terminal, 'abcdefghi jklm\n');
+
+      expect(serializeTerminalToText(terminal)).toBe('abcdefghi jklm');
+    });
+
+    it('turns a spaces-only line into an empty line', async () => {
+      const terminal = new Terminal({
+        cols: 10,
+        rows: 4,
+        allowProposedApi: true,
+        scrollback: 100,
+        convertEol: true,
+      });
+
+      await writeToTerminal(terminal, '   \r\nx\r\n');
+
+      expect(serializeTerminalToText(terminal)).toBe('\nx');
+    });
+
+    it('does not clip a wide character at the end of a padded line', async () => {
+      const terminal = new Terminal({
+        cols: 10,
+        rows: 4,
+        allowProposedApi: true,
+        scrollback: 100,
+        convertEol: true,
+      });
+
+      await writeToTerminal(terminal, 'ab\uff21' + ' '.repeat(6) + '\r\n');
+
+      expect(serializeTerminalToText(terminal)).toBe('ab\uff21');
+    });
   });
 
   describe('convertColorToHex', () => {

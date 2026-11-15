@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { IBufferCell, Terminal } from '@xterm/headless';
+import type { IBufferCell, IBufferLine, Terminal } from '@xterm/headless';
 
 export interface AnsiToken {
   text: string;
@@ -44,13 +44,37 @@ const appendAnsiLineTokens = (target: AnsiLine, source: AnsiLine) => {
   }
 };
 
+// `translateToString(true)` only drops trailing *empty* cells. Trailing
+// spaces written as real space characters survive it — which is exactly what
+// ConPTY emits for a full-width row on Windows (#17350), so every line of a
+// shell result arrived padded to the terminal width. Serialize only up to the
+// last cell holding a non-whitespace character instead.
+const trimLineTrailingWhitespace = (line: IBufferLine): string => {
+  let end = line.length;
+  while (end > 0) {
+    const chars = line.getCell(end - 1)?.getChars() ?? '';
+    if (chars !== '' && chars.trim() !== '') {
+      break;
+    }
+    end--;
+  }
+  return line.translateToString(false, 0, end);
+};
+
 export function serializeTerminalToText(terminal: Terminal): string {
   const buffer = terminal.buffer.active;
   const lines: string[] = [];
 
   for (let i = 0; i < buffer.length; i++) {
     const line = buffer.getLine(i);
-    const lineContent = line ? line.translateToString(true) : '';
+    // Only the last row of a logical line is trimmed: a wrapped row's
+    // trailing spaces are interior text and must survive.
+    const isLastRow = !buffer.getLine(i + 1)?.isWrapped;
+    const lineContent = line
+      ? isLastRow
+        ? trimLineTrailingWhitespace(line)
+        : line.translateToString(true)
+      : '';
 
     if (line?.isWrapped && lines.length > 0) {
       lines[lines.length - 1] += lineContent;
